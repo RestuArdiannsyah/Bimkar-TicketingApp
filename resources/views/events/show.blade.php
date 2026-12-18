@@ -16,9 +16,9 @@
         <div class="card bg-base-100 shadow">
           <figure>
             <img src="{{ $event->gambar
-      ? asset('storage/' . $event->gambar)
-      : 'https://img.daisyui.com/images/stock/photo-1606107557195-0e29a4b5b4aa.webp'
-  }}" alt="{{ $event->judul }}" class="w-full h-96 object-cover" />
+    ? asset('images/events/' . $event->gambar)
+    : 'https://img.daisyui.com/images/stock/photo-1606107557195-0e29a4b5b4aa.webp'
+}}" alt="{{ $event->judul }}" class="w-full h-96 object-cover" />
           </figure>
           <div class="card-body">
             <div class="flex justify-between items-start gap-4">
@@ -98,9 +98,9 @@
           </div>
 
           @auth
-            <button id="checkoutButton" class="btn btn-primary !bg-blue-900 text-white btn-block mt-6" onclick="openCheckout()" disabled>Checkout</button>
+          <button id="checkoutButton" class="btn btn-primary !bg-blue-900 text-white btn-block mt-6" onclick="openCheckout()" disabled>Checkout</button>
           @else
-            <a href="{{ route('login') }}" class="btn btn-primary btn-block mt-6 text-white">Login untuk Checkout</a>
+          <a href="{{ route('login') }}" class="btn btn-primary btn-block mt-6 text-white">Login untuk Checkout</a>
           @endauth
 
         </div>
@@ -132,176 +132,191 @@
 
   </section>
 
+  <div id="checkout-config"
+    class="hidden"
+    data-event-id="{{ $event->id }}"
+    data-store-url="{{ route('orders.store') }}"
+    data-index-url="{{ route('orders.index') }}"
+    data-tickets="{{ $event->tikets->keyBy('id')->toJson() }}">
+  </div>
+
   <script>
-    (function () {
-      // Helper to format Indonesian currency
+    (function() {
       const formatRupiah = (value) => {
         return 'Rp ' + Number(value).toLocaleString('id-ID');
-      }
-
-      const tickets = {
-        @foreach($event->tikets as $tiket)
-              {{ $tiket->id }}: {
-            id: {{ $tiket->id }},
-            price: {{ $tiket->harga ?? 0 }},
-            stock: {{ $tiket->stok }},
-            tipe: "{{ e($tiket->tipe) }}"
-          },
-        @endforeach
       };
 
-    const summaryItemsEl = document.getElementById('summaryItems');
-    const summaryTotalEl = document.getElementById('summaryTotal');
-    const selectedListEl = document.getElementById('selectedList');
-    const checkoutButton = document.getElementById('checkoutButton');
+      const configEl = document.getElementById('checkout-config');
+      const eventId = Number(configEl.dataset.eventId);
+      const storeUrl = configEl.dataset.storeUrl;
+      const indexUrl = configEl.dataset.indexUrl;
+      const rawTickets = JSON.parse(configEl.dataset.tickets || '{}');
+      const tickets = {};
 
-    function updateSummary() {
-      let totalQty = 0;
-      let totalPrice = 0;
-      let selectedHtml = '';
-
-      Object.values(tickets).forEach(t => {
-        const qtyInput = document.getElementById('qty-' + t.id);
-        if (!qtyInput) return;
-        const qty = Number(qtyInput.value || 0);
-        if (qty > 0) {
-          totalQty += qty;
-          totalPrice += qty * t.price;
-          selectedHtml += `<div class="flex justify-between"><span>${t.tipe} x ${qty}</span><span>${formatRupiah(qty * t.price)}</span></div>`;
-        }
+      Object.values(rawTickets).forEach(t => {
+        tickets[t.id] = {
+          id: Number(t.id),
+          price: Number(t.harga ?? 0),
+          stock: Number(t.stok ?? 0),
+          tipe: t.tipe
+        };
       });
 
-      summaryItemsEl.textContent = totalQty;
-      summaryTotalEl.textContent = formatRupiah(totalPrice);
-      selectedListEl.innerHTML = selectedHtml || '<p class="text-gray-500">Belum ada tiket dipilih</p>';
-      checkoutButton.disabled = totalQty === 0;
-    }
+      const summaryItemsEl = document.getElementById('summaryItems');
+      const summaryTotalEl = document.getElementById('summaryTotal');
+      const selectedListEl = document.getElementById('selectedList');
+      const checkoutButton = document.getElementById('checkoutButton');
 
-    // Wire up plus/minus buttons and manual input
-    document.querySelectorAll('[data-action="inc"]').forEach(btn => {
-      btn.addEventListener('click', (e) => {
-        const id = e.currentTarget.dataset.id;
-        const input = document.getElementById('qty-' + id)
-        const info = tickets[id];
-        if (!input || !info) return;
-        let val = Number(input.value || 0);
-        if (val < info.stock) val++;
-        input.value = val;
-        updateTicketSubtotal(id);
-        updateSummary();
-      });
-    });
+      function updateSummary() {
+        let totalQty = 0;
+        let totalPrice = 0;
+        let selectedHtml = '';
 
-    document.querySelectorAll('[data-action="dec"]').forEach(btn => {
-      btn.addEventListener('click', (e) => {
-        const id = e.currentTarget.dataset.id;
-        const input = document.getElementById('qty-' + id);
-        if (!input) return;
-        let val = Number(input.value || 0);
-        if (val > 0) val--;
-        input.value = val;
-        updateTicketSubtotal(id);
-        updateSummary();
-      });
-    });
-
-    document.querySelectorAll('input[id^="qty-"]').forEach(input => {
-      input.addEventListener('change', (e) => {
-        const el = e.currentTarget;
-        const id = el.dataset.id;
-        const info = tickets[id];
-        let val = Number(el.value || 0);
-        if (val < 0) val = 0;
-        if (val > info.stock) val = info.stock;
-        el.value = val;
-        updateTicketSubtotal(id);
-        updateSummary();
-      });
-    });
-
-    function updateTicketSubtotal(id) {
-      const t = tickets[id];
-      const qty = Number(document.getElementById('qty-' + id).value || 0);
-      const subtotalEl = document.getElementById('subtotal-' + id);
-      if (subtotalEl) subtotalEl.textContent = formatRupiah(qty * t.price);
-    }
-
-    // Checkout modal
-    window.openCheckout = function () {
-      const modal = document.getElementById('checkout_modal');
-      // populate modal items
-      const modalItems = document.getElementById('modalItems');
-      const modalTotal = document.getElementById('modalTotal');
-
-      let itemsHtml = '';
-      let total = 0;
-      Object.values(tickets).forEach(t => {
-        const qty = Number(document.getElementById('qty-' + t.id).value || 0);
-        if (qty > 0) {
-          itemsHtml += `<div class="flex justify-between"><span>${t.tipe} x ${qty}</span><span>${formatRupiah(qty * t.price)}</span></div>`;
-          total += qty * t.price;
-        }
-      });
-
-      modalItems.innerHTML = itemsHtml || '<p class="text-gray-500">Belum ada item.</p>';
-      modalTotal.textContent = formatRupiah(total);
-
-      if (typeof modal.showModal === 'function') {
-        modal.showModal();
-      } else {
-        // fallback for older browsers
-        modal.classList.add('modal-open');
-      }
-        }
-
-    document.getElementById('confirmCheckout').addEventListener('click', async () => {
-      const btn = document.getElementById('confirmCheckout');
-      btn.setAttribute('disabled', 'disabled');
-      btn.textContent = 'Memproses...';
-
-      // gather items
-      const items = [];
-      Object.values(tickets).forEach(t => {
-        const qty = Number(document.getElementById('qty-' + t.id).value || 0);
-        if (qty > 0) items.push({ tiket_id: t.id, jumlah: qty });
-      });
-
-      if (items.length === 0) {
-        alert('Tidak ada tiket dipilih');
-        btn.removeAttribute('disabled');
-        btn.textContent = 'Konfirmasi';
-        return;
-      }
-
-      try {
-        const res = await fetch("{{ route('orders.store') }}", {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Accept': 'application/json',
-            'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content')
-          },
-          body: JSON.stringify({ event_id: {{ $event->id }}, items })
+        Object.values(tickets).forEach(t => {
+          const qtyInput = document.getElementById('qty-' + t.id);
+          if (!qtyInput) return;
+          const qty = Number(qtyInput.value || 0);
+          if (qty > 0) {
+            totalQty += qty;
+            totalPrice += qty * t.price;
+            selectedHtml += `<div class="flex justify-between"><span>${t.tipe} x ${qty}</span><span>${formatRupiah(qty * t.price)}</span></div>`;
+          }
         });
 
-        if (!res.ok) {
-          const text = await res.text();
-          throw new Error(text || 'Gagal membuat pesanan');
+        summaryItemsEl.textContent = totalQty;
+        summaryTotalEl.textContent = formatRupiah(totalPrice);
+        selectedListEl.innerHTML = selectedHtml || '<p class="text-gray-500">Belum ada tiket dipilih</p>';
+        if (checkoutButton) {
+          checkoutButton.disabled = totalQty === 0;
+        }
+      }
+
+      document.querySelectorAll('[data-action="inc"]').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          const id = e.currentTarget.dataset.id;
+          const input = document.getElementById('qty-' + id);
+          const info = tickets[id];
+          if (!input || !info) return;
+          let val = Number(input.value || 0);
+          if (val < info.stock) val++;
+          input.value = val;
+          updateTicketSubtotal(id);
+          updateSummary();
+        });
+      });
+
+      document.querySelectorAll('[data-action="dec"]').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          const id = e.currentTarget.dataset.id;
+          const input = document.getElementById('qty-' + id);
+          if (!input) return;
+          let val = Number(input.value || 0);
+          if (val > 0) val--;
+          input.value = val;
+          updateTicketSubtotal(id);
+          updateSummary();
+        });
+      });
+
+      document.querySelectorAll('input[id^="qty-"]').forEach(input => {
+        input.addEventListener('change', (e) => {
+          const el = e.currentTarget;
+          const id = el.dataset.id;
+          const info = tickets[id];
+          let val = Number(el.value || 0);
+          if (val < 0) val = 0;
+          if (val > info.stock) val = info.stock;
+          el.value = val;
+          updateTicketSubtotal(id);
+          updateSummary();
+        });
+      });
+
+      function updateTicketSubtotal(id) {
+        const t = tickets[id];
+        const qty = Number(document.getElementById('qty-' + id).value || 0);
+        const subtotalEl = document.getElementById('subtotal-' + id);
+        if (subtotalEl) subtotalEl.textContent = formatRupiah(qty * t.price);
+      }
+
+      window.openCheckout = function() {
+        const modal = document.getElementById('checkout_modal');
+        const modalItems = document.getElementById('modalItems');
+        const modalTotal = document.getElementById('modalTotal');
+
+        let itemsHtml = '';
+        let total = 0;
+        Object.values(tickets).forEach(t => {
+          const qty = Number(document.getElementById('qty-' + t.id).value || 0);
+          if (qty > 0) {
+            itemsHtml += `<div class="flex justify-between"><span>${t.tipe} x ${qty}</span><span>${formatRupiah(qty * t.price)}</span></div>`;
+            total += qty * t.price;
+          }
+        });
+
+        modalItems.innerHTML = itemsHtml || '<p class="text-gray-500">Belum ada item.</p>';
+        modalTotal.textContent = formatRupiah(total);
+
+        if (typeof modal.showModal === 'function') {
+          modal.showModal();
+        } else {
+          modal.classList.add('modal-open');
+        }
+      };
+
+      document.getElementById('confirmCheckout').addEventListener('click', async () => {
+        const btn = document.getElementById('confirmCheckout');
+        btn.setAttribute('disabled', 'disabled');
+        btn.textContent = 'Memproses...';
+
+        const items = [];
+        Object.values(tickets).forEach(t => {
+          const qty = Number(document.getElementById('qty-' + t.id).value || 0);
+          if (qty > 0) {
+            items.push({
+              tiket_id: t.id,
+              jumlah: qty
+            });
+          }
+        });
+
+        if (items.length === 0) {
+          alert('Tidak ada tiket dipilih');
+          btn.removeAttribute('disabled');
+          btn.textContent = 'Konfirmasi';
+          return;
         }
 
-        const data = await res.json();
-        // redirect to orders list
-        window.location.href = data.redirect || '{{ route('orders.index') }}';
-      } catch (err) {
-        console.log(err);
-        alert('Terjadi kesalahan saat memproses pesanan: ' + err.message);
-        btn.removeAttribute('disabled');
-        btn.textContent = 'Konfirmasi';
-      }
-    });
+        try {
+          const res = await fetch(storeUrl, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json',
+              'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content')
+            },
+            body: JSON.stringify({
+              event_id: eventId,
+              items
+            })
+          });
 
-    // init
-    updateSummary();
+          if (!res.ok) {
+            const text = await res.text();
+            throw new Error(text || 'Gagal membuat pesanan');
+          }
+
+          const data = await res.json();
+          window.location.href = data.redirect || indexUrl;
+        } catch (err) {
+          console.log(err);
+          alert('Terjadi kesalahan saat memproses pesanan: ' + err.message);
+          btn.removeAttribute('disabled');
+          btn.textContent = 'Konfirmasi';
+        }
+      });
+
+      updateSummary();
     })();
   </script>
 </x-layouts.app>
